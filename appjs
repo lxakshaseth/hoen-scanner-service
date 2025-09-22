@@ -1,0 +1,317 @@
+# Hoen Scanner — Dropwizard Microservice (Project Skeleton)
+
+This single code document contains a ready-to-copy Dropwizard microservice project based on the Skyscanner task PDF you provided and the Dropwizard getting-started guide. Paste each file into the correct path in a Maven project (or clone the starter repo referenced in the PDF and replace/add the files below).
+
+---
+
+## pom.xml
+```xml
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0
+         http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>com.example</groupId>
+  <artifactId>hoen-scanner</artifactId>
+  <version>0.1.0</version>
+  <packaging>jar</packaging>
+
+  <properties>
+    <dropwizard.version>2.1.0</dropwizard.version>
+    <maven.compiler.source>19</maven.compiler.source>
+    <maven.compiler.target>19</maven.compiler.target>
+  </properties>
+
+  <dependencies>
+    <dependency>
+      <groupId>io.dropwizard</groupId>
+      <artifactId>dropwizard-core</artifactId>
+      <version>${dropwizard.version}</version>
+    </dependency>
+
+    <!-- Jackson annotations already on classpath via dropwizard, but explicit dependency is ok -->
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+    </dependency>
+
+    <!-- Testing dependencies -->
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <version>5.9.2</version>
+      <scope>test</scope>
+    </dependency>
+
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>3.10.1</version>
+        <configuration>
+          <source>${maven.compiler.source}</source>
+          <target>${maven.compiler.target}</target>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>
+```
+
+---
+
+## src/main/java/com/hoenscanner/HoenScannerConfiguration.java
+```java
+package com.hoenscanner;
+
+import io.dropwizard.Configuration;
+
+public class HoenScannerConfiguration extends Configuration {
+    // no custom configuration required for this exercise yet
+}
+```
+
+---
+
+## src/main/java/com/hoenscanner/HoenScannerApplication.java
+```java
+package com.hoenscanner;
+
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.hoenscanner.model.SearchResult;
+import com.hoenscanner.resources.SearchResource;
+import io.dropwizard.Application;
+import io.dropwizard.setup.Bootstrap;
+import io.dropwizard.setup.Environment;
+
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
+
+public class HoenScannerApplication extends Application<HoenScannerConfiguration> {
+
+    private final List<SearchResult> searchResults = new ArrayList<>();
+
+    public static void main(final String[] args) throws Exception {
+        new HoenScannerApplication().run(args);
+    }
+
+    @Override
+    public String getName() {
+        return "Hoen Scanner";
+    }
+
+    @Override
+    public void initialize(final Bootstrap<HoenScannerConfiguration> bootstrap) {
+    }
+
+    @Override
+    public void run(final HoenScannerConfiguration configuration,
+                    final Environment environment) {
+
+        // load resources from classpath
+        final ObjectMapper mapper = environment.getObjectMapper();
+        try (InputStream cars = getClass().getResourceAsStream("/rental_cars.json");
+             InputStream hotels = getClass().getResourceAsStream("/hotels.json")) {
+
+            if (cars != null) {
+                List<SearchResult> carResults = mapper.readValue(cars, new TypeReference<List<SearchResult>>() {});
+                searchResults.addAll(carResults);
+            }
+
+            if (hotels != null) {
+                List<SearchResult> hotelResults = mapper.readValue(hotels, new TypeReference<List<SearchResult>>() {});
+                searchResults.addAll(hotelResults);
+            }
+
+        } catch (Exception e) {
+            e.printStackTrace();
+            // in production: use logging and fail fast if necessary
+        }
+
+        // register resources
+        final SearchResource searchResource = new SearchResource(searchResults);
+        environment.jersey().register(searchResource);
+
+        System.out.println("Hoen Scanner started — /search endpoint is available");
+    }
+}
+```
+
+---
+
+## src/main/java/com/hoenscanner/model/Search.java
+```java
+package com.hoenscanner.model;
+
+import com.fasterxml.jackson.annotation.JsonProperty;
+
+public class Search {
+
+    @JsonProperty
+    private String city;
+
+    public Search() { }
+
+    public Search(String city) {
+        this.city = city;
+    }
+
+    public String getCity() {
+        return city;
+    }
+
+    public void setCity(String city) {
+        this.city = city;
+    }
+}
+```
+
+---
+
+## src/main/java/com/hoenscanner/model/SearchResult.java
+```java
+package com.hoenscanner.model;
+
+import com.fasterxml.jackson.annotation.JsonProperty;
+
+public class SearchResult {
+
+    @JsonProperty
+    private String city;
+
+    @JsonProperty
+    private String kind;
+
+    @JsonProperty
+    private String title;
+
+    public SearchResult() { }
+
+    public SearchResult(String city, String kind, String title) {
+        this.city = city;
+        this.kind = kind;
+        this.title = title;
+    }
+
+    public String getCity() { return city; }
+    public void setCity(String city) { this.city = city; }
+
+    public String getKind() { return kind; }
+    public void setKind(String kind) { this.kind = kind; }
+
+    public String getTitle() { return title; }
+    public void setTitle(String title) { this.title = title; }
+}
+```
+
+---
+
+## src/main/java/com/hoenscanner/resources/SearchResource.java
+```java
+package com.hoenscanner.resources;
+
+import com.hoenscanner.model.Search;
+import com.hoenscanner.model.SearchResult;
+
+import javax.ws.rs.Consumes;
+import javax.ws.rs.POST;
+import javax.ws.rs.Path;
+import javax.ws.rs.Produces;
+import javax.ws.rs.core.MediaType;
+import java.util.List;
+import java.util.Locale;
+import java.util.stream.Collectors;
+
+@Path("/search")
+@Produces(MediaType.APPLICATION_JSON)
+@Consumes(MediaType.APPLICATION_JSON)
+public class SearchResource {
+
+    private final List<SearchResult> searchResults;
+
+    public SearchResource(List<SearchResult> searchResults) {
+        this.searchResults = searchResults;
+    }
+
+    @POST
+    public List<SearchResult> search(Search query) {
+        final String city = (query.getCity() == null) ? "" : query.getCity().toLowerCase(Locale.ROOT);
+        return searchResults.stream()
+                .filter(r -> r.getCity() != null && r.getCity().toLowerCase(Locale.ROOT).contains(city))
+                .collect(Collectors.toList());
+    }
+}
+```
+
+---
+
+## src/main/resources/rental_cars.json (example snippet)
+```json
+[
+  { "city": "petalborough", "kind": "rental_car", "title": "Petalborough City Car" },
+  { "city": "rustburg", "kind": "rental_car", "title": "Rustburg Compact" }
+]
+```
+
+---
+
+## src/main/resources/hotels.json (example snippet)
+```json
+[
+  { "city": "petalborough", "kind": "hotel", "title": "Petalborough Inn" },
+  { "city": "shaleport", "kind": "hotel", "title": "Shaleport Suites" }
+]
+```
+
+---
+
+## config.yml (Dropwizard configuration)
+```yaml
+server:
+  applicationConnectors:
+    - type: http
+      port: 8080
+  adminConnectors:
+    - type: http
+      port: 8081
+```
+
+---
+
+## README — Run & Test
+1. Create a Maven project and add the files above (or clone the starter repo in the PDF and replace files where appropriate).
+2. Put `rental_cars.json` and `hotels.json` into `src/main/resources/`.
+3. Build and run with Maven (or run from IntelliJ):
+
+```bash
+mvn package
+java -jar target/hoen-scanner-0.1.0.jar server config.yml
+```
+
+4. Test with `curl` or Postman:
+
+```bash
+curl -X POST -H "Content-Type: application/json" -d '{"city":"petalborough"}' http://localhost:8080/search
+```
+
+You should receive a JSON array of matched results.
+
+---
+
+## Notes & References
+- This project was created using instructions from the Skyscanner task PDF you uploaded. See that PDF for additional requirements and hints. fileciteturn0file0
+- Useful links for Dropwizard and microservice design: Dropwizard docs, Martin Fowler's microservices article, and Microservices on Wikipedia (links you provided).
+
+---
+
+If you'd like, I can:
+- generate unit tests (JUnit + Dropwizard testing utilities),
+- provide a Dockerfile,
+- or create the starter Git repo with these files and a commit history (I can output a ready-to-run shell script to initialize it).
+
+Tell me which of the above you'd like next and I'll add it directly into the project document.
